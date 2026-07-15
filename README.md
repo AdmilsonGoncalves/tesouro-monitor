@@ -200,31 +200,31 @@ Existe uma distinção arquitetural muito importante sobre onde armazenar chaves
 
 ### 4.2 Dica de Ouro: Configurando o Atalho SSH (`~/.ssh/config`)
 
-Para não precisar digitar o IP do servidor, o nome de usuário (como `opc` na Oracle Cloud ou `ubuntu`) e o caminho da chave `-i ~/.ssh/...` toda vez que for conectar ou transferir arquivos, crie ou edite o arquivo de configuração local do SSH no seu computador (`Workstation`):
+Um mesmo servidor VPS na nuvem pode abrigar vários serviços, containers e aplicações. Para não precisar digitar o IP do servidor, o nome de usuário e o caminho da chave toda vez que for conectar ou transferir arquivos para ele, crie ou edite o arquivo de configuração local do SSH no seu computador (`Workstation`):
 
 ```bash
 nano ~/.ssh/config
 ```
 
-Adicione o bloco de configuração abaixo (substituindo pelo IP real da sua instância na nuvem e o caminho da chave baixada/gerada):
+Adicione um bloco de configuração com um nome agnóstico para o seu servidor (substituindo pelo IP real e o caminho da sua chave privada, seja ela criada por você ou baixada da nuvem):
 
 ```ini
-Host vps-tesouro
+Host meu-vps
     HostName 123.456.78.90
     User opc
-    IdentityFile ~/.ssh/id_oci_tesouro
+    IdentityFile ~/.ssh/id_ed25519_vps
 ```
 *(Nota: Na Oracle Cloud com Oracle Linux/AlmaLinux, o usuário padrão é `opc`; em instâncias Ubuntu, substitua `User opc` por `User ubuntu`).*
 
-Salve e feche. A partir de agora, o seu terminal reconhece o atalho `vps-tesouro` para todas as operações!
+Salve e feche. A partir de agora, o seu terminal reconhece o atalho `meu-vps` para acessar esse servidor, servindo tanto para o **Tesouro Monitor** quanto para qualquer outra aplicação que você rode lá!
 
 ---
 
 ### 4.3 Implantação e Subida do Sistema no VPS
 
-Com o atalho configurado em `~/.ssh/config`, acesse seu servidor remotamente pelo terminal digitando apenas:
+Com o atalho agnóstico configurado em `~/.ssh/config`, acesse seu servidor remotamente pelo terminal digitando apenas:
 ```bash
-ssh vps-tesouro
+ssh meu-vps
 ```
 
 1. **Clone o repositório no VPS**:
@@ -248,7 +248,7 @@ ssh vps-tesouro
 
 ### 4.4 Automação de Envio de Protocolos (`.pdf`) via Shell Alias (`scp`)
 
-Aproveitando o atalho do `~/.ssh/config`, a criação do **alias (atalho) de shell** no seu computador para transferir os PDFs de compras/extratos para o VPS fica extremamente curta e limpa.
+Aproveitando o atalho `meu-vps` do seu `~/.ssh/config`, a criação do **alias (atalho) de shell** no seu computador para transferir os PDFs de compras/extratos para o serviço no VPS fica extremamente curta, limpa e direcionada.
 
 #### 1. Configurando o Alias no seu computador local (`Workstation`)
 Abra o arquivo de configuração do seu shell local (`~/.bashrc` se usar Bash ou `~/.zshrc` se usar Zsh):
@@ -259,7 +259,7 @@ nano ~/.bashrc  # (ou nano ~/.zshrc)
 Adicione a seguinte linha ao final do arquivo:
 ```bash
 # Alias para copiar instantaneamente todos os protocolos PDF locais para o Tesouro Monitor no VPS
-alias envia-lotes='scp /caminho/do/seu/diretorio_local_com_pdfs/*.pdf vps-tesouro:~/tesouro-monitor/lotes_import/'
+alias envia-lotes='scp /caminho/do/seu/diretorio_local_com_pdfs/*.pdf meu-vps:~/tesouro-monitor/lotes_import/'
 ```
 
 Recarregue as configurações do shell:
@@ -273,7 +273,7 @@ source ~/.bashrc  # (ou source ~/.zshrc)
    ```bash
    envia-lotes
    ```
-3. **Pronto!** O `scp` usará automaticamente as configurações de `vps-tesouro` (IP, usuário `opc` e chave `~/.ssh/id_oci_tesouro`) para transferir os arquivos `.pdf` de forma segura para `~/tesouro-monitor/lotes_import/` no VPS.
+3. **Pronto!** O `scp` usará automaticamente as configurações agnósticas de `meu-vps` (IP, usuário e chave SSH) para direcionar os arquivos `.pdf` de forma segura exatamente para `~/tesouro-monitor/lotes_import/` no servidor.
 4. Na próxima hora (ou assim que o agendador `import_lotes_job` rodar), o container processará automaticamente o arquivo, salvará os dados no PostgreSQL e moverá o PDF para a subpasta `processed/` no servidor.
 
 ---
