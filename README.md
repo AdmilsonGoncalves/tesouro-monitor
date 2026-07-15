@@ -198,6 +198,22 @@ Existe uma distinção arquitetural muito importante sobre onde armazenar chaves
   Se uma **aplicação, daemon ou script automatizado de background** precisa de chaves ou variáveis de ambiente para rodar de forma isolada (sem depender da home de um usuário comum), armazenar essas credenciais em **`/etc/opt/<servico>/`** (ou `/var/opt/<servico>`) com permissões estritas `chmod 600 / 640` (e posse `root:root` ou do usuário de sistema dedicado) é a **melhor prática arquitetural** (conforme o padrão *Filesystem Hierarchy Standard - FHS*).
   > **Conclusão para o Tesouro Monitor**: Use o diretório `~/.ssh/` no seu computador pessoal para armazenar a chave SSH que acessa o VPS. No servidor VPS, continue utilizando o `/etc/opt/tesouro-monitor/.env` para armazenar os segredos da aplicação e banco de dados!
 
+#### 🛡️ Regra de Ouro: Permissões Seguras no Diretório `.ssh` (`chmod`)
+O OpenSSH recusa conexões e bloqueia chaves que tenham permissões abertas ou inseguras (`UNPROTECTED PRIVATE KEY FILE` ou `StrictModes`). Siga a tabela padrão de permissões tanto na sua máquina local quanto no VPS:
+
+| Arquivo / Diretório | Permissão (`chmod`) | Quem acessa? | Por que usar essa permissão? |
+| :--- | :---: | :--- | :--- |
+| **`~/.ssh/`** *(Diretório)* | **`700`** | Somente você (`drwx------`) | Garante que ninguém além do seu usuário consiga entrar ou listar sua pasta de identidades. |
+| **`*.pub`** *(Chaves Públicas)* | **`644`** | Você lê/escreve; outros leem (`-rw-r--r--`) | Não contêm segredos; leitura aberta não representa risco de segurança. |
+| **`id_ed25519`** *(Chaves Privadas)* | **`600`** | **Somente você** (`-rw-------`) | **OBRIGATÓRIO:** O SSH aborta imediatamente se qualquer outro usuário puder ler sua chave privada. |
+| **`authorized_keys`** *(No VPS)* | **`600`** | Somente o usuário do VPS | **OBRIGATÓRIO NO VPS:** O serviço `sshd` rejeita o login se outra pessoa puder alterar as chaves autorizadas. |
+| **`config` e `known_hosts`** | **`600`** | Somente você (`-rw-------`) | Evita o mapeamento da sua infraestrutura e IPs por terceiros na máquina (`known_hosts`). |
+
+Para aplicar a regra de ouro em todo o seu diretório local ou remoto de uma só vez, execute:
+```bash
+chmod 700 ~/.ssh && chmod 644 ~/.ssh/*.pub 2>/dev/null && find ~/.ssh/ -type f ! -name "*.pub" -exec chmod 600 {} +
+```
+
 ### 4.2 Dica de Ouro: Configurando o Atalho SSH (`~/.ssh/config`)
 
 Um mesmo servidor VPS na nuvem pode abrigar vários serviços, containers e aplicações. Para não precisar digitar o IP do servidor, o nome de usuário e o caminho da chave toda vez que for conectar ou transferir arquivos para ele, crie ou edite o arquivo de configuração local do SSH no seu computador (`Workstation`):
