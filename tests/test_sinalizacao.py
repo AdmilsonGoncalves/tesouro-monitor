@@ -38,6 +38,22 @@ class TestSinalizacao(unittest.TestCase):
                 session.add(tit)
             session.commit()
 
+    def tearDown(self):
+        with get_session() as session:
+            for a in session.execute(select(AlertaEnviado).where(AlertaEnviado.titulo == self.titulo)).scalars().all():
+                session.delete(a)
+            for l in session.execute(select(Lote).where(Lote.titulo == self.titulo)).scalars().all():
+                session.delete(l)
+            for p in session.execute(select(PrecoDiario).where(PrecoDiario.titulo == self.titulo)).scalars().all():
+                session.delete(p)
+            est = session.get(EstadoCiclo, self.titulo)
+            if est:
+                session.delete(est)
+            tit = session.get(TituloMonitorado, self.titulo)
+            if tit:
+                session.delete(tit)
+            session.commit()
+
     def _criar_cenario(self, pu_real: Decimal, pu_compra: Decimal, dias_compra: int, modo: str = "acumulando"):
         with get_session() as session:
             # Estado

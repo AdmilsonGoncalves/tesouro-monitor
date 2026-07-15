@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 import unittest
 from unittest.mock import patch
@@ -6,7 +6,7 @@ from unittest.mock import patch
 from sqlalchemy import select
 
 from app.collector import intradia
-from app.db.models import PrecoDiario, PrecoIntradia, TituloMonitorado
+from app.db.models import EstadoCiclo, PrecoDiario, PrecoIntradia, TituloMonitorado
 from app.db.session import get_session
 
 
@@ -31,6 +31,12 @@ class TestIntradia(unittest.TestCase):
                 session.delete(p)
             for pi in session.execute(select(PrecoIntradia).where(PrecoIntradia.titulo == self.titulo)).scalars().all():
                 session.delete(pi)
+            est = session.get(EstadoCiclo, self.titulo)
+            if est:
+                session.delete(est)
+            tit = session.get(TituloMonitorado, self.titulo)
+            if tit:
+                session.delete(tit)
             session.commit()
 
     @patch("app.collector.intradia._tentar_coleta_via_json")

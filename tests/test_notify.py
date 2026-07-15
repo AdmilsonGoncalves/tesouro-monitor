@@ -5,7 +5,7 @@ from unittest.mock import patch, MagicMock
 
 from sqlalchemy import select
 
-from app.db.models import Lote, PrecoDiario, TituloMonitorado
+from app.db.models import AlertaEnviado, EstadoCiclo, Lote, PrecoDiario, TituloMonitorado
 from app.db.session import get_session
 from app.notify.telegram import (
     enviar_documento_telegram,
@@ -50,10 +50,18 @@ class TestNotify(unittest.TestCase):
 
     def tearDown(self):
         with get_session() as session:
+            for al in session.execute(select(AlertaEnviado).where(AlertaEnviado.titulo == self.titulo)).scalars().all():
+                session.delete(al)
             for p in session.execute(select(PrecoDiario).where(PrecoDiario.titulo == self.titulo)).scalars().all():
                 session.delete(p)
             for l in session.execute(select(Lote).where(Lote.titulo == self.titulo)).scalars().all():
                 session.delete(l)
+            est = session.get(EstadoCiclo, self.titulo)
+            if est:
+                session.delete(est)
+            tit = session.get(TituloMonitorado, self.titulo)
+            if tit:
+                session.delete(tit)
             session.commit()
 
     def test_formatar_mensagem_resumo(self):
