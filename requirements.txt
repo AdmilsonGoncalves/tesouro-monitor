@@ -1,0 +1,24 @@
+# Core Database & ORM
+SQLAlchemy>=2.0.31
+psycopg[binary]>=3.2.1
+alembic>=1.13.2
+
+# Scheduling
+APScheduler>=3.10.4
+workalendar>=17.0.0
+holidays>=0.52
+
+# Data Processing & Math
+pypdf>=4.3.1
+pdfplumber>=0.11.2
+openpyxl>=3.1.5
+matplotlib>=3.9.1
+
+# Networking & Notifications
+httpx>=0.27.0
+python-telegram-bot>=21.4
+requests>=2.32.3
+beautifulsoup4>=4.12.3
+
+# Utilities
+python-dotenv>=1.0.1

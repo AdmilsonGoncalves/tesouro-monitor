@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16
+    env_file:
+      - path: /etc/opt/tesouro-monitor/.env
+        required: false
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_DB: tesouro_monitor
+      POSTGRES_USER: tesouro
+    volumes:
+      - tesouro_pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      - db
+    env_file:
+      - path: /etc/opt/tesouro-monitor/.env
+        required: false
+      - path: .env
+        required: false
+    environment:
+      TZ: America/Sao_Paulo
+    volumes:
+      - ./lotes_import:/app/lotes_import   # pasta onde o usuário larga extratos novos
+      - ./app:/app/app
+      - ./tests:/app/tests
+      - ./docs:/app/docs
+      - ./alembic.ini:/app/alembic.ini
+      - /etc/opt/tesouro-monitor:/etc/opt/tesouro-monitor:ro
+    restart: unless-stopped
+
+volumes:
+  tesouro_pgdata:
