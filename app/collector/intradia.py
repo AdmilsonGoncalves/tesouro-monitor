@@ -80,8 +80,10 @@ def _tentar_coleta_via_json() -> Dict[str, Tuple[Decimal, Decimal]]:
     return list(resultados.items()) if not resultados else resultados
 
 
-def _tentar_coleta_via_html() -> Dict[str, Tuple[Decimal, Decimal]]:
+def _tentar_coleta_via_html(titulos: Optional[List[str]] = None) -> Dict[str, Tuple[Decimal, Decimal]]:
     """Tenta fazer o scraping da tabela HTML na página principal de preços e taxas."""
+    if titulos is None:
+        titulos = TITULOS_MONITORADOS
     resultados = {}
     try:
         with httpx.Client(headers=HEADERS_NAVEGADOR, timeout=20.0, follow_redirects=True) as client:
@@ -92,14 +94,14 @@ def _tentar_coleta_via_html() -> Dict[str, Tuple[Decimal, Decimal]]:
             soup = BeautifulSoup(r.text, "html.parser")
             # Procurar linhas de tabelas ou cards de títulos
             linhas = soup.find_all("tr", class_=re.compile(r"td-.*|.*row.*", re.I))
-            if not lines_or_tables(soup, resultados):
+            if not lines_or_tables(soup, resultados, titulos):
                 pass
     except Exception as e:
         logger.debug(f"Scraping via HTML falhou: {e}")
     return list(resultados.items()) if not list(resultados.items()) else resultados
 
 
-def lines_or_tables(soup: BeautifulSoup, resultados: dict) -> bool:
+def lines_or_tables(soup: BeautifulSoup, resultados: dict, titulos: List[str]) -> bool:
     # Busca genérica por células que contenham o título e valores
     tabelas = soup.find_all("table")
     encontrou = False
@@ -107,7 +109,7 @@ def lines_or_tables(soup: BeautifulSoup, resultados: dict) -> bool:
         for row in tabela.find_all("tr"):
             cols = [col.get_text(strip=True) for col in row.find_all(["td", "th"])]
             if len(cols) >= 3:
-                for t_mon in TITULOS_MONITORADOS:
+                for t_mon in titulos:
                     if t_mon.lower() in cols[0].lower():
                         taxa = _limpar_numero(cols[1])
                         pu = _limpar_numero(cols[2])
@@ -133,7 +135,7 @@ def coletar_preco_intradia(titulos: Optional[List[str]] = None) -> Dict[str, Any
     # 1. Tentar primeiro pelo JSON, depois HTML
     dados_coletados = _tentar_coleta_via_json()
     if not dados_coletados:
-        dados_coletados = _tentar_coleta_via_html()
+        dados_coletados = _tentar_coleta_via_html(titulos)
 
     if not dados_coletados:
         _falhas_consecutivas += 1
@@ -144,8 +146,6 @@ def coletar_preco_intradia(titulos: Optional[List[str]] = None) -> Dict[str, Any
             logger.info(msg)
         return {"status": "error", "falhas_consecutivas": _falhas_consecutivas, "coletados": {}}
 
-    # Se teve sucesso, reseta contador de falhas
-    _falhas_consecutivas = 0
     agora = datetime.now()
     fonte_intradia = f"intradia_{agora.strftime('%Y%m%d_%H%M')}"
     registros_salvos = {}
@@ -219,6 +219,16 @@ def coletar_preco_intradia(titulos: Optional[List[str]] = None) -> Dict[str, Any
 
         session.commit()
 
+    if not registros_salvos:
+        _falhas_consecutivas += 1
+        msg = f"Nenhuma cotação encontrada para os títulos monitorados ({titulos}). Tentativa com falha nº {_falhas_consecutivas}."
+        if _falhas_consecutivas >= MAX_FALHAS_ANTES_DE_ALERTA_LOG:
+            logger.warning(msg)
+        else:
+            logger.info(msg)
+        return {"status": "error", "falhas_consecutivas": _falhas_consecutivas, "coletados": {}}
+
+    _falhas_consecutivas = 0
     logger.info(f"Coleta intradiária salva com sucesso: {registros_salvos}")
 
     # Rodar motor de sinalização para os títulos que tiveram alteração no preço ou nova leitura

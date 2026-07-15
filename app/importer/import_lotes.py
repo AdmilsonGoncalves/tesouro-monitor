@@ -133,21 +133,24 @@ def import_pdf_lotes() -> Dict[str, Any]:
                     session.add(titulo_db)
                     session.flush()
 
-                # Checar deduplicação: chave única (titulo, data_compra, quantidade, pu_compra)
+                # Checar deduplicação: chave única primária pelo protocolo_origem ou secundária por atributos do lote
                 stmt = select(Lote).where(
-                    Lote.titulo == data["titulo"],
-                    Lote.data_compra == data["data_compra"],
-                    Lote.quantidade == data["quantidade"],
-                    Lote.pu_compra == data["pu_compra"],
+                    Lote.protocolo_origem == data["protocolo_origem"]
                 )
                 existing = session.execute(stmt).scalar_one_or_none()
+                if not existing:
+                    stmt_sec = select(Lote).where(
+                        Lote.titulo == data["titulo"],
+                        Lote.data_compra == data["data_compra"],
+                        Lote.quantidade == data["quantidade"],
+                        Lote.pu_compra == data["pu_compra"],
+                    )
+                    existing = session.execute(stmt_sec).scalar_one_or_none()
 
                 if existing:
                     logger.info(
-                        f"[{pdf_path.name}] Lote já existente no banco (Protocolo {existing.protocolo_origem}). Atualizando protocolo/status se necessário."
+                        f"[{pdf_path.name}] Lote já existente no banco (Protocolo {existing.protocolo_origem}). Ignorando duplicação."
                     )
-                    existing.protocolo_origem = data["protocolo_origem"]
-                    existing.status = "aberto"
                     skipped_count += 1
                 else:
                     novo_lote = Lote(

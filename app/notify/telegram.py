@@ -13,6 +13,10 @@ from app.report.planilha import gerar_planilha_diaria
 logger = logging.getLogger("app.notify.telegram")
 
 
+def _fmt_brl(valor: float) -> str:
+    return f"{valor:,.2f}".translate(str.maketrans(",.", ".,"))
+
+
 def formatar_mensagem_resumo(titulo: str, data_ref: Optional[date] = None) -> str:
     """
     Constrói o texto resumido para envio no Telegram conforme seção 7 da especificação:
@@ -42,8 +46,8 @@ def formatar_mensagem_resumo(titulo: str, data_ref: Optional[date] = None) -> st
     else:
         alerta_texto = "✅ *Sem alerta no dia* (Em zona de acúmulo / DCA)."
 
-    pu_real_str = f"R$ {float(pu_real):,.2f}" if pu_real is not None else "Indisponível"
-    pu_teo_str = f"R$ {float(pu_teorico):,.2f}" if pu_teorico is not None else "Indisponível"
+    pu_real_str = f"R$ {_fmt_brl(float(pu_real))}" if pu_real is not None else "Indisponível"
+    pu_teo_str = f"R$ {_fmt_brl(float(pu_teorico))}" if pu_teorico is not None else "Indisponível"
 
     qtd_total = float(totais.get("quantidade_total", 0.0))
     investido_total = float(totais.get("valor_investido_total", 0.0))
@@ -61,10 +65,10 @@ def formatar_mensagem_resumo(titulo: str, data_ref: Optional[date] = None) -> st
         f"• *Modo Atual*: `{modo_atual.upper()}`\n"
         f"• *Idade Lote + Recente*: `{idade_recente} dias corridos`\n"
         f"• *Alerta*: {alerta_texto}\n\n"
-        f"*Consolidado da Carteira (`{qtd_total:,.2f}` títulos):*\n"
-        f"• *Valor Investido*: `R$ {investido_total:,.2f}`\n"
-        f"• *Valor Bruto Atual*: `R$ {bruto_total:,.2f}`\n"
-        f"• *Valor Líquido Estimado*: `R$ {liquido_total:,.2f}`"
+        f"*Consolidado da Carteira (`{_fmt_brl(qtd_total)}` títulos):*\n"
+        f"• *Valor Investido*: `R$ {_fmt_brl(investido_total)}`\n"
+        f"• *Valor Bruto Atual*: `R$ {_fmt_brl(bruto_total)}`\n"
+        f"• *Valor Líquido Estimado*: `R$ {_fmt_brl(liquido_total)}`"
     )
     return texto
 
@@ -73,8 +77,8 @@ def _obter_credenciais(
     token: Optional[str] = None,
     chat_id: Optional[str] = None
 ) -> Tuple[Optional[str], Optional[str]]:
-    t = token or TELEGRAM_BOT_TOKEN
-    c = chat_id or TELEGRAM_CHAT_ID
+    t = token if token is not None else TELEGRAM_BOT_TOKEN
+    c = chat_id if chat_id is not None else TELEGRAM_CHAT_ID
     if not t or not c:
         logger.warning("Credenciais do Telegram (TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID) não configuradas.")
         return None, None

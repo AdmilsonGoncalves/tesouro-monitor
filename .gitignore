@@ -39,5 +39,7 @@ ENV/
 tesouro_pgdata/
 
 # Application Specific
+lotes_import/*.pdf
 lotes_import/processed/
 *.log
+/docs/*

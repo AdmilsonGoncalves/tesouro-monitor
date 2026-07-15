@@ -127,7 +127,7 @@ class TestEndToEndIntegration(unittest.TestCase):
         # ---------------------------------------------------------------------
         with get_session() as session:
             lote = session.execute(select(Lote).where(Lote.protocolo_origem == "999888")).scalar_one()
-            pu_teorico = str(calcular_pu_teorico(lote, date(2026, 7, 14)))
+            pu_teorico = calcular_pu_teorico(lote, date(2026, 7, 14))
             self.assertIsNotNone(pu_teorico)
             res_fisc = calcular_resumo_fiscal_posicao(self.titulo, data_ref=date(2026, 7, 14))
             self.assertGreater(res_fisc["totais"]["ganho_bruto_total"], Decimal("0.00"))

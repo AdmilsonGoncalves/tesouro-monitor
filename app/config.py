@@ -10,11 +10,14 @@ load_dotenv(override=True)
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
+import json
+
+
 def _normalize_db_url(raw_url: str) -> str:
     url = raw_url
     if url.startswith("postgresql://"):
         url = url.replace("postgresql://", "postgresql+psycopg://", 1)
-    if url.count("@") > 1 or ("://" in url and "%" in url and "%25" not in url):
+    if "@" in url:
         creds, host = url.rsplit("@", 1)
         if "://" in creds:
             scheme, rest = creds.split("://", 1)
@@ -36,11 +39,15 @@ TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 
 # Lista de títulos monitorados (parâmetro array de strings vindo de variável separada por vírgula ou JSON)
 _titulos_raw = os.getenv("TITULOS_MONITORADOS", "Tesouro IPCA+ 2040")
-TITULOS_MONITORADOS = [
-    t.strip().strip('"').strip("'")
-    for t in _titulos_raw.split(",")
-    if t.strip().strip('"').strip("'")
-]
+try:
+    _parsed = json.loads(_titulos_raw)
+    TITULOS_MONITORADOS = [str(t).strip() for t in _parsed if str(t).strip()]
+except (json.JSONDecodeError, TypeError):
+    TITULOS_MONITORADOS = [
+        t.strip().strip('"').strip("'")
+        for t in _titulos_raw.split(",")
+        if t.strip().strip('"').strip("'")
+    ]
 
 # Fuso horário base
 TZ = os.getenv("TZ", "America/Sao_Paulo")

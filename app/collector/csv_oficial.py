@@ -93,7 +93,12 @@ def update_precos_diarios_csv() -> Dict[str, Any]:
 
     if not titulos_map:
         logger.warning("Nenhum título monitorado ativo encontrado no banco de dados.")
-        return {"inseridos": 0, "atualizados": 0, "total_processados": 0}
+        return {
+            "inseridos": 0,
+            "atualizados": 0,
+            "linhas_lidas": 0,
+            "ultimas_cotacoes": {},
+        }
 
     reader = csv.DictReader(io.StringIO(content), delimiter=";")
     inseridos = 0
@@ -101,9 +106,12 @@ def update_precos_diarios_csv() -> Dict[str, Any]:
     linhas_processadas = 0
 
     with get_session() as session:
-        # Carregar chaves existentes para evitar inserts duplicados em memória/banco
-        stmt_exist = select(PrecoDiario.titulo, PrecoDiario.data_base, PrecoDiario.fonte)
-        existentes = set(session.execute(stmt_exist).all())
+        # Carregar objetos existentes para atualizar cotações caso haja retificação no CSV
+        stmt_exist = select(PrecoDiario).where(PrecoDiario.fonte == "csv_oficial_d0")
+        existentes = {
+            (p.titulo, p.data_base, p.fonte): p
+            for p in session.execute(stmt_exist).scalars().all()
+        }
 
         for row in reader:
             linhas_processadas += 1
@@ -142,7 +150,12 @@ def update_precos_diarios_csv() -> Dict[str, Any]:
             pu_venda = _parse_decimal(row.get("PU Venda Manha"))
 
             chave = (titulo_alvo_nome, base_date, "csv_oficial_d0")
-            if chave in existentes:
+            preco_existente = existentes.get(chave)
+            if preco_existente:
+                preco_existente.taxa_compra = taxa_compra
+                preco_existente.taxa_venda = taxa_venda
+                preco_existente.pu_compra = pu_compra
+                preco_existente.pu_venda = pu_venda
                 atualizados += 1
                 continue
 
@@ -156,7 +169,7 @@ def update_precos_diarios_csv() -> Dict[str, Any]:
                 fonte="csv_oficial_d0",
             )
             session.add(novo_preco)
-            existentes.add(chave)
+            existentes[chave] = novo_preco
             inseridos += 1
 
     logger.info(

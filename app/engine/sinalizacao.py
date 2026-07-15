@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, Any, List, Optional, Tuple
 
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from app.db.models import AlertaEnviado, EstadoCiclo, Lote, PrecoDiario, PrecoIntradia, TituloMonitorado
 from app.db.session import get_session
@@ -24,13 +24,14 @@ def obter_pu_real_recente(titulo: str, data_ref: date) -> Optional[Tuple[Decimal
             select(PrecoIntradia)
             .where(
                 PrecoIntradia.titulo == titulo,
+                func.date(PrecoIntradia.coletado_em) == data_ref,
                 PrecoIntradia.pu_venda.is_not(None)
             )
             .order_by(PrecoIntradia.coletado_em.desc())
             .limit(1)
         )
         intra = session.execute(stmt_intra).scalar_one_or_none()
-        if intra and intra.coletado_em.date() == data_ref and intra.pu_venda:
+        if intra and intra.pu_venda:
             return Decimal(intra.pu_venda), "intradia"
 
         # 2. Fechamento diário D0 mais recente (até a data_ref)

@@ -8,6 +8,8 @@ from alembic.config import Config
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
+from sqlalchemy import select
+import signal
 
 from app.collector.csv_oficial import update_precos_diarios_csv
 from app.collector.intradia import coletar_preco_intradia
@@ -119,11 +121,15 @@ def fechamento_diario_job(data_ref: Optional[date] = None):
 
         for titulo in titulos_ativos:
             logger.info(f"Processando fechamento para título: {titulo} ...")
-            # Rodar verificação de sinalização/alerta
-            verificar_sinalizacao_titulo(titulo, data_ref=data_ref)
-            # Enviar relatório diário completo ao Telegram (resumo texto -> gráfico PNG -> planilha XLSX)
-            res_notif = enviar_relatorio_completo_telegram(titulo, data_ref=data_ref)
-            logger.info(f"Relatório de fechamento para [{titulo}] despachado: {res_notif.get('titulo')}")
+            try:
+                # Rodar verificação de sinalização/alerta
+                verificar_sinalizacao_titulo(titulo, data_ref=data_ref)
+                # Enviar relatório diário completo ao Telegram (resumo texto -> gráfico PNG -> planilha XLSX)
+                res_notif = enviar_relatorio_completo_telegram(titulo, data_ref=data_ref)
+                logger.info(f"Relatório de fechamento para [{titulo}] despachado: {res_notif.get('titulo')}")
+            except Exception as e:
+                logger.exception(f"Erro ao processar fechamento para título [{titulo}]: {e}")
+                continue
 
         logger.info("=== fechamento_diario_job finalizado com sucesso ===")
     except Exception as e:
@@ -143,10 +149,10 @@ def init_scheduler() -> BlockingScheduler:
         replace_existing=True,
     )
 
-    # Job 2: A cada 1 hora entre 09h e 18h de segunda a sexta no minuto 30 (09:30, 10:30 ... 18:30)
+    # Job 2: A cada 1 hora entre 09h e 17h de segunda a sexta no minuto 30 (09:30, 10:30 ... 17:30)
     scheduler.add_job(
         coleta_intradia_job,
-        CronTrigger(day_of_week="mon-fri", hour="9-18", minute="30", timezone=TZ),
+        CronTrigger(day_of_week="mon-fri", hour="9-17", minute="30", timezone=TZ),
         id="coleta_intradia_job",
         name="Coleta intradiária best-effort",
         replace_existing=True,
@@ -182,6 +188,17 @@ def main():
         logger.info(f"  • [{job.id}] {job.name} -> Próxima execução: {next_run}")
 
     logger.info("Scheduler ativo. Pressione Ctrl+C ou envie SIGTERM para encerramento limpo.")
+    
+    def _sigterm_handler(signum, frame):
+        logger.info("Recebido sinal SIGTERM. Encerrando aplicação graciosamente...")
+        try:
+            scheduler.shutdown(wait=False)
+        except Exception:
+            pass
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, _sigterm_handler)
+
     try:
         scheduler.start()
     except (KeyboardInterrupt, SystemExit):
