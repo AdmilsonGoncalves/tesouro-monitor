@@ -198,13 +198,33 @@ Existe uma distinção arquitetural muito importante sobre onde armazenar chaves
   Se uma **aplicação, daemon ou script automatizado de background** precisa de chaves ou variáveis de ambiente para rodar de forma isolada (sem depender da home de um usuário comum), armazenar essas credenciais em **`/etc/opt/<servico>/`** (ou `/var/opt/<servico>`) com permissões estritas `chmod 600 / 640` (e posse `root:root` ou do usuário de sistema dedicado) é a **melhor prática arquitetural** (conforme o padrão *Filesystem Hierarchy Standard - FHS*).
   > **Conclusão para o Tesouro Monitor**: Use o diretório `~/.ssh/` no seu computador pessoal para armazenar a chave SSH que acessa o VPS. No servidor VPS, continue utilizando o `/etc/opt/tesouro-monitor/.env` para armazenar os segredos da aplicação e banco de dados!
 
+### 4.2 Dica de Ouro: Configurando o Atalho SSH (`~/.ssh/config`)
+
+Para não precisar digitar o IP do servidor, o nome de usuário (como `opc` na Oracle Cloud ou `ubuntu`) e o caminho da chave `-i ~/.ssh/...` toda vez que for conectar ou transferir arquivos, crie ou edite o arquivo de configuração local do SSH no seu computador (`Workstation`):
+
+```bash
+nano ~/.ssh/config
+```
+
+Adicione o bloco de configuração abaixo (substituindo pelo IP real da sua instância na nuvem e o caminho da chave baixada/gerada):
+
+```ini
+Host vps-tesouro
+    HostName 123.456.78.90
+    User opc
+    IdentityFile ~/.ssh/id_oci_tesouro
+```
+*(Nota: Na Oracle Cloud com Oracle Linux/AlmaLinux, o usuário padrão é `opc`; em instâncias Ubuntu, substitua `User opc` por `User ubuntu`).*
+
+Salve e feche. A partir de agora, o seu terminal reconhece o atalho `vps-tesouro` para todas as operações!
+
 ---
 
-### 4.2 Implantação e Subida do Sistema no VPS
+### 4.3 Implantação e Subida do Sistema no VPS
 
-Acesse seu servidor remotamente pelo terminal usando a chave recém-criada:
+Com o atalho configurado em `~/.ssh/config`, acesse seu servidor remotamente pelo terminal digitando apenas:
 ```bash
-ssh -i ~/.ssh/id_ed25519_vps usuario@ip_do_vps
+ssh vps-tesouro
 ```
 
 1. **Clone o repositório no VPS**:
@@ -226,9 +246,9 @@ ssh -i ~/.ssh/id_ed25519_vps usuario@ip_do_vps
 
 ---
 
-### 4.3 Automação de Envio de Protocolos (`.pdf`) via Shell Alias (`scp`)
+### 4.4 Automação de Envio de Protocolos (`.pdf`) via Shell Alias (`scp`)
 
-Para não precisar entrar no VPS toda vez que você baixar um novo extrato ou nota de negociação em PDF no seu computador, a forma mais eficiente é criar um **alias (atalho) de shell** ou função que transfere automaticamente todos os PDFs de um diretório local direto para a pasta `lotes_import/` do VPS via `scp`.
+Aproveitando o atalho do `~/.ssh/config`, a criação do **alias (atalho) de shell** no seu computador para transferir os PDFs de compras/extratos para o VPS fica extremamente curta e limpa.
 
 #### 1. Configurando o Alias no seu computador local (`Workstation`)
 Abra o arquivo de configuração do seu shell local (`~/.bashrc` se usar Bash ou `~/.zshrc` se usar Zsh):
@@ -236,10 +256,10 @@ Abra o arquivo de configuração do seu shell local (`~/.bashrc` se usar Bash ou
 nano ~/.bashrc  # (ou nano ~/.zshrc)
 ```
 
-Adicione a seguinte linha ao final do arquivo (substituindo o caminho do seu diretório local, o IP e o usuário do VPS):
+Adicione a seguinte linha ao final do arquivo:
 ```bash
 # Alias para copiar instantaneamente todos os protocolos PDF locais para o Tesouro Monitor no VPS
-alias envia-lotes='scp -i ~/.ssh/id_ed25519_vps /caminho/do/seu/diretorio_local_com_pdfs/*.pdf usuario@ip_do_vps:~/tesouro-monitor/lotes_import/'
+alias envia-lotes='scp /caminho/do/seu/diretorio_local_com_pdfs/*.pdf vps-tesouro:~/tesouro-monitor/lotes_import/'
 ```
 
 Recarregue as configurações do shell:
@@ -253,7 +273,7 @@ source ~/.bashrc  # (ou source ~/.zshrc)
    ```bash
    envia-lotes
    ```
-3. **Pronto!** Os arquivos `.pdf` serão transferidos via SSH/SCP instantaneamente e de forma segura para `~/tesouro-monitor/lotes_import/` no VPS.
+3. **Pronto!** O `scp` usará automaticamente as configurações de `vps-tesouro` (IP, usuário `opc` e chave `~/.ssh/id_oci_tesouro`) para transferir os arquivos `.pdf` de forma segura para `~/tesouro-monitor/lotes_import/` no VPS.
 4. Na próxima hora (ou assim que o agendador `import_lotes_job` rodar), o container processará automaticamente o arquivo, salvará os dados no PostgreSQL e moverá o PDF para a subpasta `processed/` no servidor.
 
 ---
