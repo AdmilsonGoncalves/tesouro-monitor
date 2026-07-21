@@ -172,82 +172,33 @@ docker compose run --rm app python -m unittest discover tests -v
 
 Para manter o monitoramento 24/7 de forma resiliente, a implantação em um servidor VPS Linux (como AWS, DigitalOcean, Hetzner, Oracle Cloud, etc.) é altamente recomendada.
 
-### 4.1 Geração de Chaves SSH, Cópia para o VPS e Boas Práticas
+### 4.1 Implantação e Subida do Sistema no VPS
 
-#### 1. Como criar a chave SSH no seu terminal local (Workstation)
-No seu computador local, gere um par de chaves criptográficas modernas (`Ed25519`):
-```bash
-ssh-keygen -t ed25519 -C "tesouro-monitor-vps" -f ~/.ssh/id_ed25519_vps
-```
-Isso criará dois arquivos na sua máquina local:
-- `~/.ssh/id_ed25519_vps` (Chave Privada — **nunca compartilhe**)
-- `~/.ssh/id_ed25519_vps.pub` (Chave Pública — que será enviada ao VPS)
+Acesse seu servidor remotamente via terminal utilizando SSH (ex: `ssh usuario@ip_do_vps` ou o atalho configurado em seu `~/.ssh/config`, como `ssh meu-vps`).
 
-#### 2. Como copiar a chave pública para o VPS
-Substitua `usuario` e `ip_do_vps` pelos dados do seu servidor:
-```bash
-ssh-copy-id -i ~/.ssh/id_ed25519_vps.pub usuario@ip_do_vps
-```
-*(Alternativamente, se não tiver o comando `ssh-copy-id`, copie o conteúdo do `.pub` e cole no arquivo `~/.ssh/authorized_keys` do VPS, garantindo as permissões corretas no servidor com `chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys`).*
+1. **Transferência do Código-Fonte para o VPS**:
+   Devido ao repositório estar **privado**, você tem duas opções principais para colocar o código-fonte no servidor:
+   
+   - **Opção A — Via Arquivo ZIP (`scp`) (Recomendado para repositório privado sem chave no GitHub)**:
+     No seu computador local (`Workstation`), gere um arquivo `.zip` contendo o projeto (ou compacte a pasta do código) e envie-o para o VPS via `scp`:
+     ```bash
+     # Envio do arquivo zip para a pasta home do servidor VPS
+     scp tesouro-monitor.zip meu-vps:~ /
+     ```
+     Em seguida, acesse o servidor VPS via SSH (`ssh meu-vps`), descompacte o arquivo e entre no diretório do projeto:
+     ```bash
+     ssh meu-vps
+     unzip -q ~/tesouro-monitor.zip -d ~/tesouro-monitor
+     cd ~/tesouro-monitor
+     ```
+     *(Nota: Se o arquivo zip já possuir a pasta raiz `tesouro-monitor/` embutida em sua estrutura, extraia diretamente com `unzip -q ~/tesouro-monitor.zip -d ~/`).*
 
-#### 💡 Boas Práticas de Armazenamento: `~/.ssh` vs `/etc/opt/<servico>`
-Existe uma distinção arquitetural muito importante sobre onde armazenar chaves e credenciais:
-- **`~/.ssh/` (Recomendado para o Usuário / Operador Humano via CLI)**:
-  Quando **você (usuário)** executa comandos interativos no terminal (como `ssh`, `scp` ou `sftp`), a chave privada deve residir estritamente no diretório **`~/.ssh/`** da sua máquina local, protegida com permissão `chmod 600`. O cliente OpenSSH nativo busca automaticamente identidades nesse diretório, mantendo o isolamento por perfil de usuário.
-- **`/etc/opt/<servico>/` (Recomendado para Daemons e Serviços de Sistema)**:
-  Se uma **aplicação, daemon ou script automatizado de background** precisa de chaves ou variáveis de ambiente para rodar de forma isolada (sem depender da home de um usuário comum), armazenar essas credenciais em **`/etc/opt/<servico>/`** (ou `/var/opt/<servico>`) com permissões estritas `chmod 600 / 640` (e posse `root:root` ou do usuário de sistema dedicado) é a **melhor prática arquitetural** (conforme o padrão *Filesystem Hierarchy Standard - FHS*).
-  > **Conclusão para o Tesouro Monitor**: Use o diretório `~/.ssh/` no seu computador pessoal para armazenar a chave SSH que acessa o VPS. No servidor VPS, continue utilizando o `/etc/opt/tesouro-monitor/.env` para armazenar os segredos da aplicação e banco de dados!
+   - **Opção B — Via Git Clone (se possuir chave SSH ou Personal Access Token configurado)**:
+     ```bash
+     git clone https://github.com/AdmilsonGoncalves/tesouro-monitor.git ~/tesouro-monitor
+     cd ~/tesouro-monitor
+     ```
 
-#### 🛡️ Regra de Ouro: Permissões Seguras no Diretório `.ssh` (`chmod`)
-O OpenSSH recusa conexões e bloqueia chaves que tenham permissões abertas ou inseguras (`UNPROTECTED PRIVATE KEY FILE` ou `StrictModes`). Siga a tabela padrão de permissões tanto na sua máquina local quanto no VPS:
-
-| Arquivo / Diretório | Permissão (`chmod`) | Quem acessa? | Por que usar essa permissão? |
-| :--- | :---: | :--- | :--- |
-| **`~/.ssh/`** *(Diretório)* | **`700`** | Somente você (`drwx------`) | Garante que ninguém além do seu usuário consiga entrar ou listar sua pasta de identidades. |
-| **`*.pub`** *(Chaves Públicas)* | **`644`** | Você lê/escreve; outros leem (`-rw-r--r--`) | Não contêm segredos; leitura aberta não representa risco de segurança. |
-| **`id_ed25519`** *(Chaves Privadas)* | **`600`** | **Somente você** (`-rw-------`) | **OBRIGATÓRIO:** O SSH aborta imediatamente se qualquer outro usuário puder ler sua chave privada. |
-| **`authorized_keys`** *(No VPS)* | **`600`** | Somente o usuário do VPS | **OBRIGATÓRIO NO VPS:** O serviço `sshd` rejeita o login se outra pessoa puder alterar as chaves autorizadas. |
-| **`config` e `known_hosts`** | **`600`** | Somente você (`-rw-------`) | Evita o mapeamento da sua infraestrutura e IPs por terceiros na máquina (`known_hosts`). |
-
-Para aplicar a regra de ouro em todo o seu diretório local ou remoto de uma só vez, execute:
-```bash
-chmod 700 ~/.ssh && chmod 644 ~/.ssh/*.pub 2>/dev/null && find ~/.ssh/ -type f ! -name "*.pub" -exec chmod 600 {} +
-```
-
-### 4.2 Dica de Ouro: Configurando o Atalho SSH (`~/.ssh/config`)
-
-Um mesmo servidor VPS na nuvem pode abrigar vários serviços, containers e aplicações. Para não precisar digitar o IP do servidor, o nome de usuário e o caminho da chave toda vez que for conectar ou transferir arquivos para ele, crie ou edite o arquivo de configuração local do SSH no seu computador (`Workstation`):
-
-```bash
-nano ~/.ssh/config
-```
-
-Adicione um bloco de configuração com um nome agnóstico para o seu servidor (substituindo pelo IP real e o caminho da sua chave privada, seja ela criada por você ou baixada da nuvem):
-
-```ini
-Host meu-vps
-    HostName 123.456.78.90
-    User opc
-    IdentityFile ~/.ssh/id_ed25519_vps
-```
-*(Nota: Na Oracle Cloud com Oracle Linux/AlmaLinux, o usuário padrão é `opc`; em instâncias Ubuntu, substitua `User opc` por `User ubuntu`).*
-
-Salve e feche. A partir de agora, o seu terminal reconhece o atalho `meu-vps` para acessar esse servidor, servindo tanto para o **Tesouro Monitor** quanto para qualquer outra aplicação que você rode lá!
-
----
-
-### 4.3 Implantação e Subida do Sistema no VPS
-
-Com o atalho agnóstico configurado em `~/.ssh/config`, acesse seu servidor remotamente pelo terminal digitando apenas:
-```bash
-ssh meu-vps
-```
-
-1. **Clone o repositório no VPS**:
-   ```bash
-   git clone https://github.com/AdmilsonGoncalves/tesouro-monitor.git ~/tesouro-monitor
-   cd ~/tesouro-monitor
-   ```
 2. **Crie e configure o arquivo de ambiente seguro em `/etc/opt/tesouro-monitor/.env`**:
    ```bash
    sudo mkdir -p /etc/opt/tesouro-monitor
@@ -262,9 +213,9 @@ ssh meu-vps
 
 ---
 
-### 4.4 Automação de Envio de Protocolos (`.pdf`) via Shell Alias (`scp`)
+### 4.2 Automação de Envio de Protocolos (`.pdf`) via Shell Alias (`scp`)
 
-Aproveitando o atalho `meu-vps` do seu `~/.ssh/config`, a criação do **alias (atalho) de shell** no seu computador para transferir os PDFs de compras/extratos para o serviço no VPS fica extremamente curta, limpa e direcionada.
+A criação de um **alias (atalho) de shell** no seu computador para transferir os PDFs de compras/extratos para o serviço no VPS torna o fluxo diário curto, limpo e direcionado.
 
 #### 1. Configurando o Alias no seu computador local (`Workstation`)
 Abra o arquivo de configuração do seu shell local (`~/.bashrc` se usar Bash ou `~/.zshrc` se usar Zsh):
@@ -272,7 +223,7 @@ Abra o arquivo de configuração do seu shell local (`~/.bashrc` se usar Bash ou
 nano ~/.bashrc  # (ou nano ~/.zshrc)
 ```
 
-Adicione a seguinte linha ao final do arquivo:
+Adicione a seguinte linha ao final do arquivo (ajustando `meu-vps` para o atalho do seu SSH ou `usuario@ip_do_vps`):
 ```bash
 # Alias para copiar instantaneamente todos os protocolos PDF locais para o Tesouro Monitor no VPS
 alias envia-lotes='scp /caminho/do/seu/diretorio_local_com_pdfs/*.pdf meu-vps:~/tesouro-monitor/lotes_import/'
@@ -289,7 +240,7 @@ source ~/.bashrc  # (ou source ~/.zshrc)
    ```bash
    envia-lotes
    ```
-3. **Pronto!** O `scp` usará automaticamente as configurações agnósticas de `meu-vps` (IP, usuário e chave SSH) para direcionar os arquivos `.pdf` de forma segura exatamente para `~/tesouro-monitor/lotes_import/` no servidor.
+3. **Pronto!** O `scp` usará automaticamente as configurações da sua conexão para direcionar os arquivos `.pdf` de forma segura exatamente para `~/tesouro-monitor/lotes_import/` no servidor.
 4. Na próxima hora (ou assim que o agendador `import_lotes_job` rodar), o container processará automaticamente o arquivo, salvará os dados no PostgreSQL e moverá o PDF para a subpasta `processed/` no servidor.
 
 ---

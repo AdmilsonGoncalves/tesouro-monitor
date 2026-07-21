@@ -54,11 +54,14 @@ def formatar_mensagem_resumo(titulo: str, data_ref: Optional[date] = None) -> st
     bruto_total = float(totais.get("valor_bruto_atual_total", 0.0))
     liquido_total = float(totais.get("valor_liquido_estimado_total", 0.0))
 
+    fonte_real_str = str(sinal.get("fonte_real", "-")).replace("_", "\\_")
+    titulo_str = str(titulo).replace("_", "\\_")
+
     texto = (
-        f"📊 *Monitor de Curva — {titulo}*\n"
+        f"📊 *Monitor de Curva — {titulo_str}*\n"
         f"📅 Data de Referência: `{data_ref.strftime('%d/%m/%Y')}`\n\n"
         f"*Cotações do Dia:*\n"
-        f"• *PU Real (Mercado)*: `{pu_real_str}` ({sinal.get('fonte_real', '-')})\n"
+        f"• *PU Real (Mercado)*: `{pu_real_str}` ({fonte_real_str})\n"
         f"• *PU Teórico Ponderado*: `{pu_teo_str}`\n"
         f"• *Spread (Distância)*: `{float(spread_pct):+.2f}%`\n\n"
         f"*Status do Ciclo:*\n"
