@@ -128,6 +128,38 @@ def gerar_grafico_curvas(
         ax.fill_between(datas, pu_reais, pu_teoricos, where=[r < t for r, t in zip(pu_reais, pu_teoricos)],
                         interpolate=True, color="#F43F5E", alpha=0.15, label="Abaixo da Curva (Acumulando/DCA)")
 
+        # Buscar e plotar os lotes (compras) no gráfico
+        with get_session() as session:
+            stmt_lotes = (
+                select(Lote)
+                .where(Lote.titulo == titulo, Lote.data_compra <= data_ref)
+                .order_by(Lote.data_compra.asc())
+            )
+            lotes_comprados = session.execute(stmt_lotes).scalars().all()
+            # Extrair atributos escalares enquanto a sessão está aberta para evitar DetachedInstanceError
+            dados_lotes = [(l.data_compra, float(l.pu_compra), float(l.quantidade)) for l in lotes_comprados]
+
+        if dados_lotes:
+            datas_compra = [d[0] for d in dados_lotes]
+            pus_compra = [d[1] for d in dados_lotes]
+
+            ax.scatter(datas_compra, pus_compra, label="Aportes / Compras",
+                       color="#F59E0B", edgecolor="#78350F", s=85, marker="^", zorder=6)
+
+            # Se houver até 15 lotes, exibir minietiquetas limpas com a quantidade comprada
+            if len(dados_lotes) <= 15:
+                for dt, pu, qtd in dados_lotes:
+                    qtd_fmt = f"+{qtd:,.2f} tit.".translate(str.maketrans(",.", ".,"))
+                    ax.annotate(
+                        qtd_fmt,
+                        (dt, pu),
+                        xytext=(0, 10), textcoords="offset points",
+                        ha="center", va="bottom", fontsize=7.5, fontweight="bold",
+                        color="#78350F",
+                        bbox=dict(boxstyle="round,pad=0.25", facecolor="#FEF3C7", edgecolor="#F59E0B", alpha=0.9),
+                        zorder=7
+                    )
+
         # Formatação e estilo
         ax.set_title(f"Monitor de Curva — {titulo}\n(Posição desde {datas[0].strftime('%d/%m/%Y')} até {datas[-1].strftime('%d/%m/%Y')})",
                      fontsize=13, fontweight="bold", pad=12, color="#1E293B")
@@ -135,10 +167,24 @@ def gerar_grafico_curvas(
         ax.set_xlabel("Data", fontsize=10, fontweight="bold", color="#475569")
         ax.set_ylabel("Preço Unitário (R$)", fontsize=10, fontweight="bold", color="#475569")
 
-        # Grade e eixos
+        # Grade e eixos adaptativos para datas (ex: de 5 em 5 dias se intervalo <= 100 dias)
+        total_dias = (datas[-1] - datas[0]).days if len(datas) > 1 else 1
+        if total_dias <= 30:
+            intervalo = 2
+        elif total_dias <= 100:
+            intervalo = 5
+        elif total_dias <= 200:
+            intervalo = 10
+        elif total_dias <= 365:
+            intervalo = 15
+        else:
+            intervalo = max(30, total_dias // 18)
+
         ax.grid(True, linestyle=":", alpha=0.6, color="#CBD5E1")
+        ax.xaxis.set_major_locator(mdates.DayLocator(interval=intervalo))
         ax.xaxis.set_major_formatter(mdates.DateFormatter("%d/%m/%Y"))
-        fig.autofmt_xdate(rotation=30)
+        ax.tick_params(axis="x", labelsize=9)
+        fig.autofmt_xdate(rotation=35)
 
         # Legenda limpa
         ax.legend(loc="upper left", frameon=True, facecolor="white", edgecolor="#E2E8F0", fontsize=9.5)
