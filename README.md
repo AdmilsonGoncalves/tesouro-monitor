@@ -168,7 +168,53 @@ docker compose run --rm app python -m unittest discover tests -v
 
 ---
 
-## 🚀 4. Guia de Implantação e Operação em Servidor Remoto (VPS)
+## 💡 4. Guia Prático de Tomada de Decisão: Como Usufruir da Inteligência do Sistema
+
+O **Tesouro Monitor** não é apenas um coletor de dados; é um motor algorítmico de apoio ao investidor em títulos públicos longos (como **Tesouro IPCA+**). Abaixo explicamos como interpretar os relatórios diários recebidos no Telegram e utilizá-los para executar estratégias vitoriosas de **Dollar-Cost Averaging (DCA)**.
+
+### 4.1 Entendendo o Agendamento de Compras no Tesouro Direto (`D+1`)
+
+Quando você acessa o portal da sua corretora ou do Tesouro Direto fora do horário de pregão (à noite ou nos fins de semana) e agenda um aporte para o próximo dia útil (`D+1`):
+
+- **O Preço de Referência Noturno**: O valor exibido na tela no momento do agendamento (ex.: `R$ 455,29` para `0,30` títulos) é apenas uma **estimativa** calculada com base no último fechamento disponível.
+- **Liquidação na Abertura (`09h30`)**: O agendamento só é liquidado quando o mercado abre às 09h30 da manhã seguinte. A ordem será executada sob a **nova taxa de abertura** daquele dia:
+  - **Se agendado por Quantidade Fixa (`0,30 títulos`)**: Você adquire os `0,30` títulos exatos, e o débito financeiro em conta se ajustará ao PU de abertura do dia.
+  - **Se agendado por Valor Financeiro Fixo (`R$ 455,29`)**: O sistema debita o valor em reais cravado e ajusta a fração do título comprada na 4ª casa decimal (ex.: `0,3012` ou `0,2988` títulos).
+- **PU Compra vs. PU Venda**: O Tesouro Direto opera com dois preços: o **PU de Compra** (pago ao investir) e o **PU de Venda/Resgate** (pago em caso de resgate antecipado). O sistema monitora ambos e calcula sua rentabilidade líquida com base no preço real de saída (Venda).
+
+---
+
+### 4.2 Decodificando o Relatório Diário e o Mágico `Spread (Distância)`
+
+Todas as noites em dias úteis (~18h30), você recebe no Telegram um consolidado da sua carteira. Os três indicadores mais cruciais para a sua decisão são:
+
+1. **PU Teórico Ponderado**:
+   Representa o quanto os seus títulos deveriam valer hoje caso a taxa original contratada de cada aporte estivesse correndo suavemente na base 252 dias úteis. É a sua **curva de carrego perfeita**.
+2. **PU Real (Mercado)**:
+   É o preço de negociação no mercado secundário naquele dia, refletindo o humor do mercado e o patamar atual de juros reais da economia.
+3. **Spread (Distância)** (`Exemplo: -3,62%` ou `+4,50%`):
+   É a variação percentual entre o preço real de mercado e a sua curva teórica ponderada:
+   $$\text{Spread} = \left(\frac{\text{PU Real}}{\text{PU Teórico}} - 1\right) \times 100$$
+
+---
+
+### 4.3 Estratégia de Aportes Fracionados (`DCA`) com base no `Status do Ciclo`
+
+O sistema classifica automaticamente sua carteira e aponta qual é a melhor atitude a tomar em cada momento de mercado:
+
+| Indicador no Telegram | Significado Prático | Recomendação Operacional (Tomada de Decisão) |
+| :--- | :--- | :--- |
+| **`Modo: ACUMULANDO`** *(Spread Negativo, ex: `-3,62%`)* | As taxas reais de juros subiram no mercado (ex.: `IPCA + ~7,60%`), fazendo o preço do título cair abaixo da sua curva teórica contratada. | **✅ Momento de Ouro para DCA**: Continue fazendo compras fracionadas e periódicas (`0,2` a `0,3` títulos por vez). Comprar com spread negativo **puxa o seu preço médio para baixo** e **eleva a taxa média contratada da carteira**, potencializando os juros compostos. |
+| **`Spread Próximo de Zero`** *(de `-0,50%` a `+1,50%`)* | O mercado está negociando o título no mesmo patamar de juros da sua taxa média de carrego acumulada. | **⏸️ Manter e Aguardar**: Você pode desacelerar novas compras e deixar o tempo e a inflação capitalizarem o saldo existente na taxa contratada. |
+| **`🚨 CRUZAMENTO FAVORÁVEL!`** *(Spread Positivo, ex: `+4,50%` ou superior)* | As taxas de juros desabaram no mercado, fazendo o preço unitário dar um salto explosivo acima da sua curva teórica de longo prazo (ganho extraordinário de marcação a mercado). | **💡 Avaliar Realização de Lucro**: O sistema enviará um alerta especial indicando que o ganho projetado para anos à frente foi antecipado pelo mercado. É a oportunidade ideal para resgatar com lucro patrimonial ou rebalancear a carteira. |
+
+> [!TIP]
+> **Por que comprar aos poucos (Fracionado)?**
+> Como é impossível prever o topo ou o fundo exato dos juros na economia, agendar compras fracionadas recorrentes sempre que o sistema apontar **`ACUMULANDO` (Spread Negativo)** garante que você capture taxas prêmio excepcionais sem esgotar sua liquidez de uma só vez.
+
+---
+
+## 🚀 5. Guia de Implantação e Operação em Servidor Remoto (VPS)
 
 Para manter o monitoramento 24/7 de forma resiliente, a implantação em um servidor VPS Linux (como AWS, DigitalOcean, Hetzner, Oracle Cloud, etc.) é altamente recomendada.
 
