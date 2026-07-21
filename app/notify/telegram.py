@@ -54,8 +54,8 @@ def formatar_mensagem_resumo(titulo: str, data_ref: Optional[date] = None) -> st
     bruto_total = float(totais.get("valor_bruto_atual_total", 0.0))
     liquido_total = float(totais.get("valor_liquido_estimado_total", 0.0))
 
-    fonte_real_str = str(sinal.get("fonte_real", "-")).replace("_", "\\_")
-    titulo_str = str(titulo).replace("_", "\\_")
+    fonte_real_str = str(sinal.get("fonte_real", "-")).replace("_", "-")
+    titulo_str = str(titulo)
 
     texto = (
         f"📊 *Monitor de Curva — {titulo_str}*\n"
