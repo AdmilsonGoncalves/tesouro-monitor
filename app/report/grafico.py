@@ -146,19 +146,19 @@ def gerar_grafico_curvas(
             ax.scatter(datas_compra, pus_compra, label="Aportes / Compras",
                        color="#F59E0B", edgecolor="#78350F", s=85, marker="^", zorder=6)
 
-            # Se houver até 15 lotes, exibir minietiquetas limpas com a quantidade comprada
-            if len(dados_lotes) <= 15:
-                for dt, pu, qtd in dados_lotes:
-                    qtd_fmt = f"+{qtd:,.2f} tit.".translate(str.maketrans(",.", ".,"))
-                    ax.annotate(
-                        qtd_fmt,
-                        (dt, pu),
-                        xytext=(0, 10), textcoords="offset points",
-                        ha="center", va="bottom", fontsize=7.5, fontweight="bold",
-                        color="#78350F",
-                        bbox=dict(boxstyle="round,pad=0.25", facecolor="#FEF3C7", edgecolor="#F59E0B", alpha=0.9),
-                        zorder=7
-                    )
+            # Exibir minietiquetas à direita de cada triângulo: somente +qtd, fonte menor (6.5pt), sem borda e sem background
+            for i, (dt, pu, qtd) in enumerate(dados_lotes):
+                qtd_fmt = f"+{qtd:,.2f}".translate(str.maketrans(",.", ".,"))
+                # Alternar ligeiramente o offset vertical (-3 pt vs +3 pt) para evitar colisão entre aportes em datas muito próximas
+                offset_y = -3 if i % 2 == 0 else 3
+                ax.annotate(
+                    qtd_fmt,
+                    (dt, pu),
+                    xytext=(6, offset_y), textcoords="offset points",
+                    ha="left", va="center", fontsize=6.5, fontweight="bold",
+                    color="#78350F",
+                    zorder=7
+                )
 
         # Formatação e estilo
         ax.set_title(f"Monitor de Curva — {titulo}\n(Posição desde {datas[0].strftime('%d/%m/%Y')} até {datas[-1].strftime('%d/%m/%Y')})",
