@@ -106,6 +106,11 @@ def enviar_mensagem_telegram(
     }
     try:
         r = httpx.post(url, json=payload, timeout=30.0)
+        if r.status_code == 400 and ("parse" in r.text.lower() or "entity" in r.text.lower()):
+            logger.warning(f"Telegram recusou formatação Markdown ({r.text}). Reenviando em modo texto plano como fallback...")
+            payload_fallback = {"chat_id": c, "text": texto}
+            r = httpx.post(url, json=payload_fallback, timeout=30.0)
+
         if r.status_code == 200:
             data = r.json()
             logger.info(f"Mensagem enviada com sucesso ao chat {c}.")
