@@ -42,6 +42,16 @@ def run_migrations():
 def check_and_seed_titles():
     """Garante que os títulos configurados em TITULOS_MONITORADOS estão cadastrados."""
     with get_session() as session:
+        # Desativa os títulos que não estão mais no .env e reativa os que estão
+        titulos_banco = session.execute(select(TituloMonitorado)).scalars().all()
+        for t in titulos_banco:
+            if t.titulo not in TITULOS_MONITORADOS and t.ativo:
+                logger.info(f"Desativando título monitorado (removido do .env): {t.titulo}")
+                t.ativo = False
+            elif t.titulo in TITULOS_MONITORADOS and not t.ativo:
+                logger.info(f"Reativando título monitorado: {t.titulo}")
+                t.ativo = True
+
         for titulo_nome in TITULOS_MONITORADOS:
             titulo = session.get(TituloMonitorado, titulo_nome)
             if not titulo:
