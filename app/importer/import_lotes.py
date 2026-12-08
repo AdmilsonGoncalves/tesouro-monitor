@@ -206,10 +206,30 @@ def import_pdf_lotes() -> Dict[str, Any]:
     skipped_count = 0
     errors: List[str] = []
 
+    parsed_items: List[tuple[Path, Dict[str, Any]]] = []
     for pdf_path in sorted(pdf_files):
         try:
             data = parse_protocol_pdf(pdf_path)
             logger.debug(f"Extraído de {pdf_path.name}: {data}")
+            parsed_items.append((pdf_path, data))
+        except Exception as e:
+            fail_count += 1
+            err_msg = f"Falha ao processar arquivo {pdf_path.name}: {e}"
+            logger.error(err_msg, exc_info=True)
+            errors.append(err_msg)
+
+    # Ordenar cronologicamente por data da operação (compras antes de resgates na mesma data)
+    parsed_items.sort(
+        key=lambda item: (
+            item[1]["data_compra"],
+            0 if item[1].get("tipo_operacao", "compra") != "resgate" else 1,
+            int(item[1]["protocolo_origem"]) if str(item[1]["protocolo_origem"]).isdigit() else 0,
+            item[0].name,
+        )
+    )
+
+    for pdf_path, data in parsed_items:
+        try:
 
             with get_session() as session:
                 # Checar/garantir se o título existe no titulos_monitorados

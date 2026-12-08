@@ -1,13 +1,16 @@
+import tempfile
 import unittest
+from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Base, Lote, TituloMonitorado
-from app.importer.import_lotes import _aplicar_resgate_fifo, parse_protocol_pdf
+from app.importer.import_lotes import _aplicar_resgate_fifo, import_pdf_lotes, parse_protocol_pdf
 
 
 class TestImportLotes(unittest.TestCase):
@@ -123,6 +126,66 @@ class TestImportLotes(unittest.TestCase):
             # Reprocessar o mesmo resgate não deve duplicar
             resultado_dup = _aplicar_resgate_fifo(session, dados_resgate, "Protocolo (111458496) - Tesouro Direto.pdf")
             self.assertEqual(resultado_dup, "ignorado")
+
+    def test_import_pdf_lotes_ordena_por_data(self):
+        engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(engine)
+
+        @contextmanager
+        def mock_get_session():
+            with Session(engine) as s:
+                try:
+                    yield s
+                    s.commit()
+                except Exception:
+                    s.rollback()
+                    raise
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            import_dir = Path(tmpdir)
+            processed_dir = import_dir / "processed"
+            # Nome do resgate ('111...') vem antes da compra ('938...') em ordem alfabética
+            pdf_resgate = import_dir / "Protocolo (111458496) - Tesouro Direto.pdf"
+            pdf_compra = import_dir / "Protocolo (93876810) - Tesouro Direto.pdf"
+            pdf_resgate.write_bytes(b"resgate")
+            pdf_compra.write_bytes(b"compra")
+
+            dados_por_arquivo = {
+                pdf_resgate.name: {
+                    "protocolo_origem": "111458496",
+                    "tipo_operacao": "resgate",
+                    "data_compra": date(2026, 12, 7),
+                    "titulo": "Tesouro IPCA+ 2040",
+                    "quantidade": Decimal("1.00"),
+                    "pu_compra": Decimal("1838.76"),
+                    "taxa_contratada": Decimal("7.28"),
+                    "valor_investido": Decimal("1838.76"),
+                },
+                pdf_compra.name: {
+                    "protocolo_origem": "93876810",
+                    "tipo_operacao": "compra",
+                    "data_compra": date(2026, 1, 10),
+                    "titulo": "Tesouro IPCA+ 2040",
+                    "quantidade": Decimal("2.00"),
+                    "pu_compra": Decimal("1500.00"),
+                    "taxa_contratada": Decimal("7.00"),
+                    "valor_investido": Decimal("3000.00"),
+                },
+            }
+
+            with (
+                patch("app.importer.import_lotes.LOTES_IMPORT_DIR", import_dir),
+                patch("app.importer.import_lotes.LOTES_PROCESSED_DIR", processed_dir),
+                patch("app.importer.import_lotes.get_session", mock_get_session),
+                patch("app.importer.import_lotes.parse_protocol_pdf", side_effect=lambda p: dados_por_arquivo[p.name]),
+            ):
+                res = import_pdf_lotes()
+
+            self.assertEqual(res["success_count"], 2)
+            self.assertEqual(res["fail_count"], 0)
+            self.assertEqual(res["total_lotes_abertos"], 1)
+            self.assertEqual(res["total_quantidade"], Decimal("1.000000"))
+            self.assertEqual(res["total_valor_investido"], Decimal("1500.00"))
 
 
 if __name__ == "__main__":
