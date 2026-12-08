@@ -2,7 +2,7 @@ import logging
 import re
 import shutil
 from datetime import datetime, date
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 
@@ -16,11 +16,26 @@ from app.db.session import get_session
 logger = logging.getLogger("app.importer")
 
 
+def _detectar_tipo_operacao(full_text: str) -> str:
+    """Identifica se o protocolo é de 'compra' ou 'resgate'."""
+    op_match = re.search(r"Opera[çc][õo]es\s+([^\n]+)", full_text, re.IGNORECASE)
+    if op_match:
+        op_raw = op_match.group(1).strip().lower()
+        if "resgate" in op_raw or "venda" in op_raw:
+            return "resgate"
+        if any(k in op_raw for k in ("investimento", "compra", "aplicacao", "aplicação")):
+            return "compra"
+
+    if re.search(r"pedido de resgate|resgate conclu[ií]do", full_text, re.IGNORECASE):
+        return "resgate"
+    return "compra"
+
+
 def parse_protocol_pdf(pdf_path: Path) -> Dict[str, Any]:
     """
     Extrai informações de um PDF de Protocolo de Operação do Tesouro Direto / Ágora.
-    Retorna dicionário contendo: protocolo_origem, data_compra, titulo, quantidade,
-    pu_compra, taxa_contratada, valor_investido.
+    Retorna dicionário contendo: protocolo_origem, tipo_operacao, data_compra,
+    titulo, quantidade, pu_compra, taxa_contratada, valor_investido.
     """
     if not pdf_path.exists() or not pdf_path.is_file():
         raise FileNotFoundError(f"Arquivo não encontrado: {pdf_path}")
@@ -34,12 +49,13 @@ def parse_protocol_pdf(pdf_path: Path) -> Dict[str, Any]:
 
     full_text = "\n".join(text_pages)
 
-    # 1. Protocolo
+    # 1. Protocolo e Tipo de Operação
     prot_match = (
         re.search(r"Protocolo\s*\(?(\d+)\)?", full_text, re.IGNORECASE)
         or re.search(r"Protocolo/(\d+)", full_text, re.IGNORECASE)
     )
     protocolo_origem = prot_match.group(1) if prot_match else pdf_path.stem
+    tipo_operacao = _detectar_tipo_operacao(full_text)
 
     # 2. Data da Operação
     data_match = re.search(r"Data da Oper[a-zçã]+\s+(\d{2}/\d{2}/\d{4})", full_text, re.IGNORECASE)
@@ -84,6 +100,7 @@ def parse_protocol_pdf(pdf_path: Path) -> Dict[str, Any]:
 
     return {
         "protocolo_origem": protocolo_origem,
+        "tipo_operacao": tipo_operacao,
         "data_compra": data_compra,
         "titulo": titulo,
         "quantidade": quantidade,
@@ -91,6 +108,83 @@ def parse_protocol_pdf(pdf_path: Path) -> Dict[str, Any]:
         "taxa_contratada": taxa_contratada,
         "valor_investido": valor_investido,
     }
+
+
+def _aplicar_resgate_fifo(session, data: Dict[str, Any], filename: str) -> str:
+    """
+    Aplica um resgate (venda) sobre os lotes abertos do título em ordem FIFO.
+    Retorna 'aplicado' ou 'ignorado'.
+    """
+    # Se este protocolo de resgate foi cadastrado erroneamente como compra antes da correção, remove-o
+    lote_incorreto = session.execute(
+        select(Lote).where(Lote.protocolo_origem == data["protocolo_origem"])
+    ).scalar_one_or_none()
+    if lote_incorreto:
+        logger.warning(
+            f"[{filename}] Removendo lote incorreto (ID={lote_incorreto.id}) cadastrado "
+            f"anteriormente como compra para o protocolo de resgate {data['protocolo_origem']}."
+        )
+        session.delete(lote_incorreto)
+        session.flush()
+
+    # Evitar reaplicação se já houver lote fechado com a mesma data_venda e pu_venda
+    ja_vendido = session.execute(
+        select(Lote).where(
+            Lote.titulo == data["titulo"],
+            Lote.data_venda == data["data_compra"],
+            Lote.pu_venda == data["pu_compra"],
+            Lote.status == "vendido",
+        )
+    ).scalars().first()
+    if ja_vendido:
+        logger.info(
+            f"[{filename}] Resgate em {data['data_compra']} (PU {data['pu_compra']}) já registrado. Ignorando duplicação."
+        )
+        return "ignorado"
+
+    lotes_abertos = session.execute(
+        select(Lote)
+        .where(Lote.titulo == data["titulo"], Lote.status == "aberto")
+        .order_by(Lote.data_compra.asc(), Lote.id.asc())
+    ).scalars().all()
+
+    total_disponivel = sum((Decimal(l.quantidade) for l in lotes_abertos), Decimal("0"))
+    if total_disponivel <= 0:
+        raise ValueError(
+            f"Nenhum lote aberto disponível para resgate de '{data['titulo']}' ({filename})."
+        )
+
+    qtd_resgate = Decimal(data["quantidade"])
+    if total_disponivel + Decimal("0.0001") < qtd_resgate:
+        logger.warning(
+            f"[{filename}] Quantidade disponível ({total_disponivel}) menor que a resgatada ({qtd_resgate}). "
+            "Liquidando todos os lotes abertos."
+        )
+
+    restante = qtd_resgate
+    for lote in lotes_abertos:
+        if restante <= 0:
+            break
+        qtd_lote = Decimal(lote.quantidade)
+        if qtd_lote <= restante:
+            lote.status = "vendido"
+            lote.data_venda = data["data_compra"]
+            lote.pu_venda = data["pu_compra"]
+            restante -= qtd_lote
+        else:
+            nova_qtd = (qtd_lote - restante).quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
+            proporcao = nova_qtd / qtd_lote
+            lote.quantidade = nova_qtd
+            lote.valor_investido = (Decimal(lote.valor_investido) * proporcao).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+            restante = Decimal("0")
+
+    logger.info(
+        f"[{filename}] Resgate aplicado (FIFO): Protocolo {data['protocolo_origem']}, "
+        f"Qtd={qtd_resgate}, PU={data['pu_compra']}, Data={data['data_compra']}"
+    )
+    return "aplicado"
 
 
 def import_pdf_lotes() -> Dict[str, Any]:
@@ -133,41 +227,48 @@ def import_pdf_lotes() -> Dict[str, Any]:
                     session.add(titulo_db)
                     session.flush()
 
-                # Checar deduplicação: chave única primária pelo protocolo_origem ou secundária por atributos do lote
-                stmt = select(Lote).where(
-                    Lote.protocolo_origem == data["protocolo_origem"]
-                )
-                existing = session.execute(stmt).scalar_one_or_none()
-                if not existing:
-                    stmt_sec = select(Lote).where(
-                        Lote.titulo == data["titulo"],
-                        Lote.data_compra == data["data_compra"],
-                        Lote.quantidade == data["quantidade"],
-                        Lote.pu_compra == data["pu_compra"],
-                    )
-                    existing = session.execute(stmt_sec).scalar_one_or_none()
-
-                if existing:
-                    logger.info(
-                        f"[{pdf_path.name}] Lote já existente no banco (Protocolo {existing.protocolo_origem}). Ignorando duplicação."
-                    )
-                    skipped_count += 1
+                if data.get("tipo_operacao", "compra") == "resgate":
+                    resultado_resgate = _aplicar_resgate_fifo(session, data, pdf_path.name)
+                    if resultado_resgate == "ignorado":
+                        skipped_count += 1
+                    else:
+                        success_count += 1
                 else:
-                    novo_lote = Lote(
-                        titulo=data["titulo"],
-                        data_compra=data["data_compra"],
-                        quantidade=data["quantidade"],
-                        pu_compra=data["pu_compra"],
-                        taxa_contratada=data["taxa_contratada"],
-                        valor_investido=data["valor_investido"],
-                        status="aberto",
-                        protocolo_origem=data["protocolo_origem"],
+                    # Checar deduplicação: chave única primária pelo protocolo_origem ou secundária por atributos do lote
+                    stmt = select(Lote).where(
+                        Lote.protocolo_origem == data["protocolo_origem"]
                     )
-                    session.add(novo_lote)
-                    logger.info(
-                        f"[{pdf_path.name}] Novo lote cadastrado: Protocolo {data['protocolo_origem']}, Qtd={data['quantidade']}, PU={data['pu_compra']}, Investido=R$ {data['valor_investido']}"
-                    )
-                    success_count += 1
+                    existing = session.execute(stmt).scalar_one_or_none()
+                    if not existing:
+                        stmt_sec = select(Lote).where(
+                            Lote.titulo == data["titulo"],
+                            Lote.data_compra == data["data_compra"],
+                            Lote.quantidade == data["quantidade"],
+                            Lote.pu_compra == data["pu_compra"],
+                        )
+                        existing = session.execute(stmt_sec).scalar_one_or_none()
+
+                    if existing:
+                        logger.info(
+                            f"[{pdf_path.name}] Lote já existente no banco (Protocolo {existing.protocolo_origem}). Ignorando duplicação."
+                        )
+                        skipped_count += 1
+                    else:
+                        novo_lote = Lote(
+                            titulo=data["titulo"],
+                            data_compra=data["data_compra"],
+                            quantidade=data["quantidade"],
+                            pu_compra=data["pu_compra"],
+                            taxa_contratada=data["taxa_contratada"],
+                            valor_investido=data["valor_investido"],
+                            status="aberto",
+                            protocolo_origem=data["protocolo_origem"],
+                        )
+                        session.add(novo_lote)
+                        logger.info(
+                            f"[{pdf_path.name}] Novo lote cadastrado: Protocolo {data['protocolo_origem']}, Qtd={data['quantidade']}, PU={data['pu_compra']}, Investido=R$ {data['valor_investido']}"
+                        )
+                        success_count += 1
 
             # Mover arquivo para processed/ após persistência bem-sucedida
             dest_path = LOTES_PROCESSED_DIR / pdf_path.name
